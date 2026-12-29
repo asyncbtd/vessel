@@ -12,8 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module entity
 
-fn main() {
-	println('Hello World!')
+pub struct Entity {
+pub:
+	index      u32
+	generation u32
+}
+
+// id returns the generation and the index packed into one unique number.
+pub fn (e Entity) id() u64 {
+	return u64(e.generation) << 32 | u64(e.index)
 }
