@@ -107,6 +107,9 @@ pub fn (mut w World) register_component(name string, size int) !int {
 	id := w.stores.len
 	w.stores << storage.new_raw_store(size, .table)
 	w.runtime_ids[name] = id
+	$if inspect ? {
+		w.component_names << name
+	}
 	w.grow_meta()
 	return id
 }
@@ -220,6 +223,9 @@ fn (mut w World) define_component[T]() int {
 	id := w.stores.len
 	w.stores << storage.new_store[T](storage_of[T]())
 	w.component_ids[type_key[T]()] = id
+	$if inspect ? {
+		w.component_names << typeof[T]().name
+	}
 	w.grow_meta()
 	return id
 }
@@ -378,6 +384,9 @@ fn (mut w World) pair_id[T](target Entity) int {
 	w.pair_ids[pair_key[T](target)] = created
 	w.pair_targets[created] = target
 	w.pair_kinds[created] = type_key[T]()
+	$if inspect ? {
+		w.component_names << '${typeof[T]().name}(${target.id()})'
+	}
 	w.grow_meta()
 	return created
 }

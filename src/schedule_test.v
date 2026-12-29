@@ -144,3 +144,21 @@ fn test_schedule_chain_and_custom_phase() {
 	schedule.run(mut w, 'physics_step', 0)
 	assert log.steps == ['a', 'b', 'c']
 }
+
+struct Clock {
+	dt f32
+}
+
+fn test_plugin_registers_resources_and_systems() {
+	mut w := new_world()
+	mut schedule := new_schedule()
+	schedule.install(mut w, fn (mut w World, mut s Schedule) {
+		w.insert_resource(Clock{ dt: 0.5 })
+		s.add(update, 'tick_clock', fn (mut w World, mut cmd CommandBuffer) {
+			_ = cmd
+			assert w.get_resource[Clock]()?.dt == 0.5
+		})
+	})
+	assert w.has_resource[Clock]()
+	schedule.run_system(mut w, 'tick_clock')
+}

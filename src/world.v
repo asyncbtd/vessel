@@ -55,6 +55,8 @@ mut:
 	column_added_ticks     map[int]u32
 	column_changed_ticks   map[int]u32
 	pair_sources           map[int][]Entity
+	component_names        []string
+	docs                   map[u64]string
 }
 
 // new_world creates an empty world.
@@ -131,6 +133,9 @@ pub fn (mut w World) despawn(e Entity) bool {
 	slot := w.pool.slot(e)
 	w.detach(slot.table, slot.row)
 	w.drop_name(e)
+	$if inspect ? {
+		w.docs.delete(e.id())
+	}
 	w.drop_ticks(e)
 	w.drop_resource_entity(e)
 	w.pool.release(e)
@@ -166,6 +171,9 @@ pub fn (mut w World) clear() {
 	}
 	w.names.clear()
 	w.paths.clear()
+	$if inspect ? {
+		w.docs.clear()
+	}
 }
 
 // set_name assigns a unique name or path to the entity.

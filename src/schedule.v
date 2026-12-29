@@ -23,6 +23,9 @@ pub const update = 'update'
 // SystemFn is a system that reads the world and records deferred changes.
 pub type SystemFn = fn (mut World, mut CommandBuffer)
 
+// PluginFn registers resources, hooks and systems when the host installs it.
+pub type PluginFn = fn (mut World, mut Schedule)
+
 // RunCond decides whether a system may run on the current world.
 pub type RunCond = fn (&World) bool
 
@@ -59,6 +62,11 @@ pub struct SystemId {
 // new_schedule creates an empty schedule.
 pub fn new_schedule() &Schedule {
 	return &Schedule{}
+}
+
+// install runs a plugin that registers world state and systems on this schedule.
+pub fn (mut s Schedule) install(mut world World, plugin PluginFn) {
+	plugin(mut world, mut s)
 }
 
 // add registers a named system in the given phase and returns its handle.
