@@ -49,6 +49,11 @@ mut:
 	hooks                  []HookList
 	runtime_ids            map[string]int
 	pair_ids               map[string]int
+	message_queues         map[int]MessageQueue
+	observers              map[int][]RawObserver
+	removed_now            map[int][]Entity
+	column_added_ticks     map[int]u32
+	column_changed_ticks   map[int]u32
 }
 
 // new_world creates an empty world.
@@ -67,6 +72,8 @@ pub fn (w &World) len() int {
 
 // advance starts the next change tick.
 pub fn (mut w World) advance() {
+	w.rotate_messages()
+	w.removed_now.clear()
 	w.tick++
 }
 
@@ -108,6 +115,7 @@ pub fn (mut w World) despawn(e Entity) bool {
 	for id in ids {
 		w.fire(e, id, .despawn)
 		w.fire(e, id, .remove)
+		w.note_removed(e, id)
 	}
 	for mut store in w.stores {
 		if store.kind == .sparse {
@@ -390,6 +398,7 @@ fn (mut w World) take_off(e Entity, id int) bool {
 			w.move(e, w.table_without(w.pool.slot(e).table, id))
 		}
 		w.drop_tick(e, id)
+		w.note_removed(e, id)
 	}
 	w.removing.delete(w.removing.index(id))
 	return true
@@ -480,6 +489,7 @@ fn (mut w World) mark_added_pieces(e Entity, pieces []Piece) {
 
 fn (mut w World) mark_added(e Entity, id int) {
 	w.set_tick(mut w.added_ticks, e, id)
+	w.column_added_ticks[id] = w.tick
 	w.mark_changed(e, id)
 }
 
@@ -488,6 +498,7 @@ fn (mut w World) mark_changed(e Entity, id int) {
 		return
 	}
 	w.set_tick(mut w.changed_ticks, e, id)
+	w.column_changed_ticks[id] = w.tick
 }
 
 fn (mut w World) set_tick(mut ticks map[u64]map[int]u32, e Entity, id int) {
