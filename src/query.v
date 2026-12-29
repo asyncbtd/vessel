@@ -114,9 +114,15 @@ pub fn (q Query) each3[A, B, C](f fn (e Entity, mut a A, b &B, c &C)) {
 
 fn (q Query) open(ids []int) query.Cursor {
 	mut world := q.world
-	key := '${q.required}!${q.excluded}'
+	disabled := world.component_id[Disabled]()
+	excluded := if disabled in q.required {
+		q.excluded
+	} else {
+		storage.ids_with(q.excluded, disabled)
+	}
+	key := '${q.required}!${excluded}'
 	mut plan := world.plans[key] or {
-		created := query.new_plan(q.required, q.excluded, world.stores)
+		created := query.new_plan(q.required, excluded, world.stores)
 		world.plans[key] = created
 		created
 	}

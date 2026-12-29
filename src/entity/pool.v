@@ -67,6 +67,18 @@ pub fn (mut p Pool) release(e Entity) {
 	}
 }
 
+// clear releases every alive entity and keeps retired indexes out of reuse.
+pub fn (mut p Pool) clear() {
+	for i in 0 .. p.slots.len {
+		if p.slots[i].alive {
+			p.release(Entity{
+				index:      u32(i)
+				generation: p.slots[i].generation
+			})
+		}
+	}
+}
+
 // is_alive reports whether the handle refers to a currently alive entity.
 pub fn (p &Pool) is_alive(e Entity) bool {
 	if e.index >= u32(p.slots.len) {

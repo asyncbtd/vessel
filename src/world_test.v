@@ -271,3 +271,262 @@ fn test_random_operations_match_plain_model() {
 	assert thawed_burning > 0
 	assert w.query().with[Position]().with[Burning]().without[Frozen]().count() == thawed_burning
 }
+
+@[Bundle]
+struct Hero {
+	Position
+	Name
+}
+
+@[Bundle]
+struct Mixed {
+	Position
+	Burning
+	Frozen
+}
+
+@[Bundle]
+struct Full {
+	Position
+	Name
+	Burning
+	Marked
+}
+
+@[Bundle]
+struct NamedFrozen {
+	Name
+	Frozen
+}
+
+@[Bundle]
+struct Status {
+	Burning
+	Marked
+	Name
+}
+
+@[Bundle]
+struct Loadout {
+	Name
+	Frozen
+	Burning
+	Marked
+}
+
+struct Rgb {
+	r int
+}
+
+struct Color {
+	rgb Rgb
+}
+
+fn test_spawn_with_places_components_in_one_step() {
+	mut w := new_world()
+	alone := w.spawn_with(Position{ x: 1, y: 2 })
+	pair := w.spawn_with(Hero{
+		Position: Position{ x: 3, y: 4 }
+		Name:     Name{ value: 'hero' }
+	})
+	mixed := w.spawn_with(Mixed{
+		Position: Position{ x: 5 }
+		Burning:  Burning{ ticks: 6 }
+		Frozen:   Frozen{}
+	})
+	full := w.spawn_with(Full{
+		Position: Position{ x: 7 }
+		Name:     Name{ value: 'full' }
+		Burning:  Burning{ ticks: 8 }
+		Marked:   Marked{}
+	})
+
+	assert w.get[Position](alone)? == Position{1, 2}
+	assert w.get[Position](pair)? == Position{3, 4}
+	assert w.get[Name](pair)?.value == 'hero'
+	assert w.get[Position](mixed)?.x == 5
+	assert w.get[Burning](mixed)?.ticks == 6
+	assert w.has[Frozen](mixed)
+	assert w.get[Name](full)?.value == 'full'
+	assert w.get[Burning](full)?.ticks == 8
+	assert w.has[Marked](full)
+	assert w.query().with[Position]().count() == 4
+	assert w.query().with[Name]().count() == 2
+	assert w.query().with[Burning]().count() == 2
+}
+
+fn test_nested_struct_component_is_not_unpacked() {
+	mut w := new_world()
+	e := w.spawn_with(Color{
+		rgb: Rgb{ r: 9 }
+	})
+	assert w.get[Color](e)?.rgb.r == 9
+	assert !w.has[Rgb](e)
+}
+
+fn test_spawn_with_skips_intermediate_tables() {
+	mut w := new_world()
+	w.spawn_with(Hero{
+		Position: Position{ x: 1 }
+		Name:     Name{ value: 'a' }
+	})
+	assert w.tables.len == 2
+	assert w.tables[0].entities.len == 0
+
+	stepwise := w.spawn()
+	w.add(stepwise, Position{ x: 2 })!
+	w.add(stepwise, Name{ value: 'b' })!
+	assert w.tables.len == 3
+}
+
+fn test_spawn_with_sparse_only_stays_in_root() {
+	mut w := new_world()
+	e := w.spawn_with(Burning{ ticks: 4 })
+	assert w.pool.slot(e).table == 0
+	assert w.get[Burning](e)?.ticks == 4
+	assert w.tables.len == 1
+}
+
+fn test_add_bundle_moves_table_once() {
+	mut w := new_world()
+	e := w.spawn()
+	w.add(e, Position{ x: 1 })!
+	before := w.tables.len
+	w.add(e, NamedFrozen{
+		Name:   Name{ value: 'n' }
+		Frozen: Frozen{}
+	})!
+	assert w.get[Position](e)?.x == 1
+	assert w.get[Name](e)?.value == 'n'
+	assert w.has[Frozen](e)
+	assert w.tables.len == before + 1
+
+	w.add(e, Status{
+		Burning: Burning{ ticks: 2 }
+		Marked:  Marked{}
+		Name:    Name{ value: 'renamed' }
+	})!
+	assert w.get[Burning](e)?.ticks == 2
+	assert w.has[Marked](e)
+	assert w.get[Name](e)?.value == 'renamed'
+
+	other := w.spawn_with(Position{ x: 9 })
+	w.add(other, Loadout{
+		Name:    Name{ value: 'o' }
+		Frozen:  Frozen{}
+		Burning: Burning{ ticks: 3 }
+		Marked:  Marked{}
+	})!
+	assert w.get[Name](other)?.value == 'o'
+	assert w.has[Frozen](other)
+	assert w.get[Burning](other)?.ticks == 3
+	assert w.has[Marked](other)
+}
+
+fn test_add_bundle_rejects_dead_entity() {
+	mut w := new_world()
+	e := w.spawn()
+	assert w.despawn(e)
+	w.add(e, NamedFrozen{
+		Name:   Name{ value: 'n' }
+		Frozen: Frozen{}
+	}) or {
+		assert err.msg().contains('not alive')
+		assert w.len() == 0
+		return
+	}
+	assert false
+}
+
+fn test_clear_removes_entities_and_keeps_resources() {
+	mut w := new_world()
+	old := w.spawn_with(Mixed{
+		Position: Position{ x: 1 }
+		Burning:  Burning{ ticks: 2 }
+	})
+	w.insert_resource(Name{ value: 'keep' })
+	w.clear()
+	assert w.len() == 0
+	assert !w.is_alive(old)
+	assert w.query().count() == 0
+	assert w.query().with[Burning]().count() == 0
+	assert w.get_resource[Name]()?.value == 'keep'
+
+	fresh := w.spawn_with(Position{ x: 3 })
+	assert fresh.index == old.index
+	assert !w.has[Burning](fresh)
+	assert w.get[Position](fresh)?.x == 3
+}
+
+fn test_despawn_all_removes_matching_entities() {
+	mut w := new_world()
+	keep := w.spawn_with(NamedFrozen{
+		Name:   Name{ value: 'keep' }
+		Frozen: Frozen{}
+	})
+	gone_a := w.spawn_with(Mixed{
+		Position: Position{ x: 2 }
+		Burning:  Burning{ ticks: 1 }
+	})
+	gone_b := w.spawn_with(Burning{ ticks: 2 })
+	assert w.despawn_all(w.query().with[Burning]()) == 2
+	assert w.is_alive(keep)
+	assert !w.is_alive(gone_a) && !w.is_alive(gone_b)
+	assert w.len() == 1
+	assert w.query().with[Burning]().count() == 0
+	assert w.despawn_all(w.query().with[Burning]()) == 0
+}
+
+fn test_spawn_batch_creates_one_entity_per_value() {
+	mut w := new_world()
+	spawned := w.spawn_batch([
+		Hero{
+			Position: Position{ x: 1 }
+			Name:     Name{ value: 'a' }
+		},
+		Hero{
+			Position: Position{ x: 2 }
+			Name:     Name{ value: 'b' }
+		},
+		Hero{
+			Position: Position{ x: 3 }
+			Name:     Name{ value: 'c' }
+		},
+	])
+	assert spawned.len == 3
+	assert w.len() == 3
+	assert w.tables.len == 2
+	assert w.tables[0].entities.len == 0
+	for i, e in spawned {
+		assert w.get[Position](e)?.x == i + 1
+		assert w.get[Name](e)?.value == ['a', 'b', 'c'][i]
+	}
+	assert w.query().with[Position]().count() == 3
+	assert w.spawn_batch([]Position{}).len == 0
+}
+
+fn test_names_are_unique_and_follow_the_entity() {
+	mut w := new_world()
+	hero := w.spawn()
+	slime := w.spawn()
+	w.set_name(hero, 'level/hero')!
+	w.set_name(slime, 'level/slime')!
+	assert w.lookup('level/hero')? == hero
+	assert w.get_name(slime)? == 'level/slime'
+	w.set_name(hero, 'level/hero')!
+	w.set_name(slime, 'level/hero') or {
+		assert err.msg().contains('already used')
+		assert w.despawn(hero)
+		if _ := w.lookup('level/hero') {
+			assert false
+		}
+		w.set_name(slime, 'level/hero')!
+		assert w.lookup('level/hero')? == slime
+		w.clear()
+		if _ := w.lookup('level/hero') {
+			assert false
+		}
+		return
+	}
+	assert false
+}

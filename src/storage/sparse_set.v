@@ -53,6 +53,13 @@ pub fn (mut s SparseSet) insert(e entity.Entity, value voidptr) {
 	s.column.push(value)
 }
 
+// clear removes every entity and value from the set.
+pub fn (mut s SparseSet) clear() {
+	s.pages = [][]int{}
+	s.entities.clear()
+	s.column.clear()
+}
+
 // remove deletes the entity from the set and reports whether it was there.
 pub fn (mut s SparseSet) remove(e entity.Entity) bool {
 	row := s.find(e)

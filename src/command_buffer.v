@@ -69,8 +69,20 @@ pub fn (mut b CommandBuffer) despawn(e Entity) {
 	}
 }
 
-// add records attaching the component or overwriting its value.
+// add records attaching the component or bundle, or overwriting values already present.
 pub fn (mut b CommandBuffer) add[T](e Entity, value T) {
+	$for attr in T.attributes {
+		$if attr is Bundle {
+			$for field in T.fields {
+				$if field.is_embed {
+					b.add(e, value.$(field.name))
+				} $else {
+					$compile_error('bundle fields must be embedded components')
+				}
+			}
+			return
+		}
+	}
 	id := b.world.component_id[T]()
 	if id !in b.values {
 		mut created := storage.new_column[T]()

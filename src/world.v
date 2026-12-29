@@ -31,6 +31,8 @@ mut:
 	table_ids     map[string]int
 	resources     map[int]&storage.Column
 	plans         map[string]&query.Plan
+	names         map[string]Entity
+	paths         map[u64]string
 	iterating     int
 }
 
@@ -38,6 +40,7 @@ mut:
 pub fn new_world() &World {
 	mut w := &World{}
 	w.find_or_create_table([]int{})
+	w.component_id[Disabled]()
 	return w
 }
 
@@ -59,6 +62,21 @@ pub fn (mut w World) spawn() Entity {
 	return e
 }
 
+// spawn_with creates an entity that already has the component or every component in the bundle.
+pub fn (mut w World) spawn_with[T](value T) Entity {
+	return w.spawn_from(w.pieces_from(&value))
+}
+
+// spawn_batch creates one entity for every component or bundle value.
+pub fn (mut w World) spawn_batch[T](values []T) []Entity {
+	w.forbid_while_iterating('spawn')
+	mut spawned := []Entity{cap: values.len}
+	for value in values {
+		spawned << w.place_pieces(w.pieces_from(&value))
+	}
+	return spawned
+}
+
 // despawn removes the entity with all its components and reports whether it was alive.
 pub fn (mut w World) despawn(e Entity) bool {
 	if !w.is_alive(e) {
@@ -72,16 +90,81 @@ pub fn (mut w World) despawn(e Entity) bool {
 	}
 	slot := w.pool.slot(e)
 	w.detach(slot.table, slot.row)
+	w.drop_name(e)
 	w.pool.release(e)
 	return true
 }
 
-// add attaches the component to the entity or overwrites its current value.
+// despawn_all removes every entity matched by the query and returns how many were alive.
+pub fn (mut w World) despawn_all(q Query) int {
+	w.forbid_while_iterating('despawn')
+	matched := q.entities()
+	mut removed := 0
+	for e in matched {
+		if w.despawn(e) {
+			removed++
+		}
+	}
+	return removed
+}
+
+// clear despawns every entity and keeps resources and component definitions.
+pub fn (mut w World) clear() {
+	w.forbid_while_iterating('clear')
+	w.pool.clear()
+	w.names.clear()
+	w.paths.clear()
+	for mut table in w.tables {
+		table.clear()
+	}
+	for mut store in w.stores {
+		if store.kind == .sparse {
+			store.set.clear()
+		}
+	}
+}
+
+// set_name assigns a unique name or path to the entity.
+pub fn (mut w World) set_name(e Entity, name string) ! {
+	if !w.is_alive(e) {
+		return error('cannot name entity ${e.id()}: entity is not alive')
+	}
+	if name == '' {
+		return error('entity name must not be empty')
+	}
+	if owner := w.names[name] {
+		if owner != e && w.is_alive(owner) {
+			return error('name ${name} is already used by entity ${owner.id()}')
+		}
+	}
+	w.drop_name(e)
+	w.names[name] = e
+	w.paths[e.id()] = name
+}
+
+// get_name returns the name or path of the entity.
+pub fn (w &World) get_name(e Entity) ?string {
+	if !w.is_alive(e) {
+		return none
+	}
+	return w.paths[e.id()] or { none }
+}
+
+// lookup returns the alive entity stored under the name or path.
+pub fn (w &World) lookup(name string) ?Entity {
+	e := w.names[name] or { return none }
+	if !w.is_alive(e) {
+		return none
+	}
+	return e
+}
+
+// add attaches the component or bundle to the entity and overwrites values already present.
 pub fn (mut w World) add[T](e Entity, value T) ! {
 	if !w.is_alive(e) {
 		return error('cannot add ${typeof[T]().name}: entity ${e.id()} is not alive')
 	}
-	w.attach(e, w.component_id[T](), &value)
+	w.attach_many(e, w.pieces_from(&value))
 }
 
 // remove detaches the component and reports whether the entity had it.
@@ -113,10 +196,132 @@ pub fn (mut w World) get_mut[T](e Entity) ?&T {
 	return unsafe { &T(cell) }
 }
 
+struct Piece {
+	id    int
+	value voidptr
+}
+
 fn (mut w World) place_in_root(e Entity) {
-	mut root := w.tables[0]
-	w.pool.place(e, 0, root.entities.len)
-	root.entities << e
+	w.place_in_table(e, 0)
+}
+
+fn (mut w World) place_in_table(e Entity, table_id int) {
+	mut table := w.tables[table_id]
+	w.pool.place(e, table_id, table.entities.len)
+	table.entities << e
+}
+
+fn (mut w World) pieces_from[T](value &T) []Piece {
+	mut pieces := []Piece{}
+	$for attr in T.attributes {
+		$if attr is Bundle {
+			$for field in T.fields {
+				$if field.is_embed {
+					pieces << w.piece_of(&value.$(field.name))
+				} $else {
+					$compile_error('bundle fields must be embedded components')
+				}
+			}
+			return pieces
+		}
+	}
+	pieces << w.piece_of(value)
+	return pieces
+}
+
+fn (mut w World) piece_of[C](value &C) Piece {
+	return Piece{
+		id:    w.component_id[C]()
+		value: voidptr(value)
+	}
+}
+
+fn (mut w World) spawn_from(pieces []Piece) Entity {
+	w.forbid_while_iterating('spawn')
+	return w.place_pieces(pieces)
+}
+
+fn (mut w World) place_pieces(pieces []Piece) Entity {
+	e := w.pool.acquire()
+	mut ids := []int{}
+	for piece in pieces {
+		if w.stores[piece.id].kind == .table {
+			ids = storage.ids_with(ids, piece.id)
+		}
+	}
+	table_id := w.find_or_create_table(ids)
+	w.place_in_table(e, table_id)
+	mut table := w.tables[table_id]
+	for i, id in table.ids {
+		table.columns[i].push(w.last_value(pieces, id))
+	}
+	for piece in pieces {
+		if w.stores[piece.id].kind == .sparse {
+			w.put_sparse(e, piece)
+		}
+	}
+	return e
+}
+
+fn (mut w World) drop_name(e Entity) {
+	name := w.paths[e.id()] or { return }
+	w.names.delete(name)
+	w.paths.delete(e.id())
+}
+
+fn (mut w World) attach_many(e Entity, pieces []Piece) {
+	mut pending := []Piece{}
+	for piece in pieces {
+		cell := w.locate(piece.id, e)
+		if cell != unsafe { nil } {
+			w.stores[piece.id].set.column.overwrite(cell, piece.value)
+			continue
+		}
+		pending << piece
+	}
+	if pending.len == 0 {
+		return
+	}
+	w.forbid_while_iterating('add')
+	current := w.tables[w.pool.slot(e).table].ids.clone()
+	mut ids := current.clone()
+	mut moved := false
+	for piece in pending {
+		if w.stores[piece.id].kind == .sparse {
+			w.put_sparse(e, piece)
+		} else if piece.id !in ids {
+			ids = storage.ids_with(ids, piece.id)
+			moved = true
+		}
+	}
+	if !moved {
+		return
+	}
+	w.move(e, w.find_or_create_table(ids))
+	mut table := w.tables[w.pool.slot(e).table]
+	for id in ids {
+		if id !in current {
+			table.columns[table.column_index(id)].push(w.last_value(pending, id))
+		}
+	}
+}
+
+fn (mut w World) put_sparse(e Entity, piece Piece) {
+	if w.stores[piece.id].set.find(e) == storage.absent {
+		w.stores[piece.id].set.insert(e, piece.value)
+		return
+	}
+	w.stores[piece.id].set.column.overwrite(w.locate(piece.id, e), piece.value)
+}
+
+fn (w &World) last_value(pieces []Piece, id int) voidptr {
+	mut value := unsafe { nil }
+	for piece in pieces {
+		if piece.id == id {
+			value = piece.value
+		}
+	}
+	return value
 }
 
 fn (mut w World) attach(e Entity, id int, value voidptr) {

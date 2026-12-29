@@ -30,15 +30,24 @@ struct Stun {
 
 struct Enemy {}
 
+@[Bundle]
+struct Fighter {
+	Hp
+	Stun
+	Enemy
+}
+
 fn test_commands_wait_for_flush() {
 	mut w := new_world()
 	a := w.spawn()
 	w.add(a, Hp{ value: 1 })!
 	mut cmd := w.commands()
 	b := cmd.spawn()
-	cmd.add(b, Hp{ value: 2 })
-	cmd.add(b, Stun{ turns: 3 })
-	cmd.add(b, Enemy{})
+	cmd.add(b, Fighter{
+		Hp:    Hp{ value: 2 }
+		Stun:  Stun{ turns: 3 }
+		Enemy: Enemy{}
+	})
 	cmd.remove[Hp](a)
 	assert cmd.len() == 5
 	assert !w.is_alive(b)

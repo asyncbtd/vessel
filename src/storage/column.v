@@ -68,6 +68,19 @@ pub fn (mut c Column) push(value voidptr) {
 	}
 }
 
+// clear drops every stored value.
+pub fn (mut c Column) clear() {
+	if c.is_tag {
+		return
+	}
+	unsafe {
+		if c.cells.len > 0 {
+			vmemset(c.cells.data, 0, c.cells.len * c.cells.element_size)
+		}
+		c.cells.len = 0
+	}
+}
+
 // swap_remove removes the row by moving the last value into its place.
 pub fn (mut c Column) swap_remove(row int) {
 	if c.is_tag {

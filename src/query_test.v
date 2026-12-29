@@ -167,3 +167,17 @@ fn test_entities_snapshot_allows_structural_changes() {
 	assert w.query().with[Vel]().count() == 0
 	assert w.len() == 6
 }
+
+fn test_disabled_entities_are_hidden_from_default_queries() {
+	mut w, all := populated_world()!
+	w.add(all[0], Disabled{})!
+	w.add(all[2], Disabled{})!
+	assert w.is_alive(all[0]) && w.has[Pos](all[0])
+	assert w.query().count() == 10
+	assert w.query().with[Vel]().count() == 4
+	assert w.query().with[Disabled]().count() == 2
+	assert matched_ids(w.query().with[Disabled]().with[Vel]()) == picked(all, [0, 2])
+	w.remove[Disabled](all[0])
+	assert w.query().count() == 11
+	assert w.query().with[Vel]().count() == 5
+}

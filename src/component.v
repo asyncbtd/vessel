@@ -26,6 +26,13 @@ pub:
 	storage Storage
 }
 
+// Bundle is an attribute that marks a struct as a set of embedded components.
+@[attribute: 'struct']
+pub struct Bundle {}
+
+// Disabled hides the entity from queries that do not explicitly request it.
+pub struct Disabled {}
+
 fn (w &World) find_component[T]() int {
 	return w.component_ids[type_key[T]()] or { storage.absent }
 }

@@ -63,6 +63,14 @@ pub fn (mut t Table) push_shared(source &Table, row int) {
 	}
 }
 
+// clear removes every entity and component value from the table.
+pub fn (mut t Table) clear() {
+	for mut column in t.columns {
+		column.clear()
+	}
+	t.entities.clear()
+}
+
 // swap_remove removes the row by moving the last row into its place.
 pub fn (mut t Table) swap_remove(row int) {
 	for mut column in t.columns {
