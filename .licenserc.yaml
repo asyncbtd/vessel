@@ -8,7 +8,14 @@ header:
       extensions:
         - ".v"
       comment_style_id: DoubleSlash
+    C:
+      extensions:
+        - ".c"
+        - ".h"
+      comment_style_id: SlashAsterisk
   paths:
     - "**/*.v"
+    - "**/*.c"
+    - "**/*.h"
   paths-ignore:
     - "**/.git/**"
