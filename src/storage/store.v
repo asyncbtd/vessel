@@ -37,3 +37,13 @@ pub fn new_store[T](kind Kind) Store {
 		}
 	}
 }
+
+// new_raw_store creates the store for a runtime component of the given byte size.
+pub fn new_raw_store(size int, kind Kind) Store {
+	return Store{
+		kind: kind
+		set:  &SparseSet{
+			column: new_raw_column(size)
+		}
+	}
+}

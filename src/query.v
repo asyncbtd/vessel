@@ -52,6 +52,48 @@ pub fn (q Query) without[T]() Query {
 	}
 }
 
+// with_component keeps only the entities that have the runtime component.
+pub fn (q Query) with_component(id int) Query {
+	mut world := q.world
+	world.must_have_component(id)
+	return Query{
+		world:    world
+		required: storage.ids_with(q.required, id)
+		excluded: q.excluded
+	}
+}
+
+// without_component skips the entities that have the runtime component.
+pub fn (q Query) without_component(id int) Query {
+	mut world := q.world
+	world.must_have_component(id)
+	return Query{
+		world:    world
+		required: q.required
+		excluded: storage.ids_with(q.excluded, id)
+	}
+}
+
+// with_pair keeps only the entities that have the pair of T and the target.
+pub fn (q Query) with_pair[T](target Entity) Query {
+	mut world := q.world
+	return Query{
+		world:    world
+		required: storage.ids_with(q.required, world.pair_id[T](target))
+		excluded: q.excluded
+	}
+}
+
+// without_pair skips the entities that have the pair of T and the target.
+pub fn (q Query) without_pair[T](target Entity) Query {
+	mut world := q.world
+	return Query{
+		world:    world
+		required: q.required
+		excluded: storage.ids_with(q.excluded, world.pair_id[T](target))
+	}
+}
+
 // entities returns a snapshot that is safe to loop over while changing the world.
 pub fn (q Query) entities() []Entity {
 	mut found := []Entity{}
@@ -74,6 +116,7 @@ pub fn (q Query) count() int {
 
 // each calls f for every matching entity that has A.
 pub fn (q Query) each[A](f fn (e Entity, mut a A)) {
+	reject_immutable[A]()
 	mut world := q.world
 	mut cursor := q.with[A]().open([world.component_id[A]()])
 	world.iterating++
@@ -86,6 +129,7 @@ pub fn (q Query) each[A](f fn (e Entity, mut a A)) {
 
 // each2 calls f for every matching entity that has A and B, only A is mutable.
 pub fn (q Query) each2[A, B](f fn (e Entity, mut a A, b &B)) {
+	reject_immutable[A]()
 	mut world := q.world
 	mut cursor := q.with[A]().with[B]().open([world.component_id[A](), world.component_id[B]()])
 	world.iterating++
@@ -99,6 +143,7 @@ pub fn (q Query) each2[A, B](f fn (e Entity, mut a A, b &B)) {
 
 // each3 calls f for every matching entity that has A, B and C, only A is mutable.
 pub fn (q Query) each3[A, B, C](f fn (e Entity, mut a A, b &B, c &C)) {
+	reject_immutable[A]()
 	mut world := q.world
 	mut cursor := q.with[A]().with[B]().with[C]().open([world.component_id[A](),
 		world.component_id[B](), world.component_id[C]()])

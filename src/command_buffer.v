@@ -130,7 +130,12 @@ fn (mut b CommandBuffer) apply(command Command) {
 	match command.action {
 		.add {
 			column := b.values[command.component] or { return }
-			b.world.attach(e, command.component, column.at(command.value_row))
+			b.world.attach_many(e, [
+				Piece{
+					id:    command.component
+					value: column.at(command.value_row)
+				},
+			])
 		}
 		.remove {
 			b.world.take_off(e, command.component)

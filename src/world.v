@@ -34,6 +34,14 @@ mut:
 	names         map[string]Entity
 	paths         map[u64]string
 	iterating     int
+	hooking       int
+	removing      []int
+	required      [][]int
+	dependents    [][]int
+	defaults      map[int]&storage.Column
+	hooks         []HookList
+	runtime_ids   map[string]int
+	pair_ids      map[string]int
 }
 
 // new_world creates an empty world.
@@ -83,6 +91,11 @@ pub fn (mut w World) despawn(e Entity) bool {
 		return false
 	}
 	w.forbid_while_iterating('despawn')
+	ids := w.components_of(e)
+	for id in ids {
+		w.fire(e, id, .despawn)
+		w.fire(e, id, .remove)
+	}
 	for mut store in w.stores {
 		if store.kind == .sparse {
 			store.set.remove(e)
@@ -111,17 +124,15 @@ pub fn (mut w World) despawn_all(q Query) int {
 // clear despawns every entity and keeps resources and component definitions.
 pub fn (mut w World) clear() {
 	w.forbid_while_iterating('clear')
-	w.pool.clear()
+	mut alive := []Entity{}
+	for table in w.tables {
+		alive << table.entities
+	}
+	for e in alive {
+		w.despawn(e)
+	}
 	w.names.clear()
 	w.paths.clear()
-	for mut table in w.tables {
-		table.clear()
-	}
-	for mut store in w.stores {
-		if store.kind == .sparse {
-			store.set.clear()
-		}
-	}
 }
 
 // set_name assigns a unique name or path to the entity.
@@ -189,6 +200,7 @@ pub fn (w &World) get[T](e Entity) ?T {
 
 // get_mut returns a reference to the component, valid until the next structural change.
 pub fn (mut w World) get_mut[T](e Entity) ?&T {
+	reject_immutable[T]()
 	cell := w.cell_of[T](e)
 	if cell == unsafe { nil } {
 		return none
@@ -242,9 +254,10 @@ fn (mut w World) spawn_from(pieces []Piece) Entity {
 }
 
 fn (mut w World) place_pieces(pieces []Piece) Entity {
+	filled := w.with_required(pieces)
 	e := w.pool.acquire()
 	mut ids := []int{}
-	for piece in pieces {
+	for piece in filled {
 		if w.stores[piece.id].kind == .table {
 			ids = storage.ids_with(ids, piece.id)
 		}
@@ -253,13 +266,14 @@ fn (mut w World) place_pieces(pieces []Piece) Entity {
 	w.place_in_table(e, table_id)
 	mut table := w.tables[table_id]
 	for i, id in table.ids {
-		table.columns[i].push(w.last_value(pieces, id))
+		table.columns[i].push(w.last_value(filled, id))
 	}
-	for piece in pieces {
+	for piece in filled {
 		if w.stores[piece.id].kind == .sparse {
 			w.put_sparse(e, piece)
 		}
 	}
+	w.fire_added(e, filled)
 	return e
 }
 
@@ -270,40 +284,47 @@ fn (mut w World) drop_name(e Entity) {
 }
 
 fn (mut w World) attach_many(e Entity, pieces []Piece) {
+	filled := w.with_required_on(e, pieces)
 	mut pending := []Piece{}
-	for piece in pieces {
+	mut overwritten := []int{}
+	for piece in filled {
 		cell := w.locate(piece.id, e)
 		if cell != unsafe { nil } {
 			w.stores[piece.id].set.column.overwrite(cell, piece.value)
+			if piece.id !in overwritten {
+				overwritten << piece.id
+			}
 			continue
 		}
 		pending << piece
 	}
-	if pending.len == 0 {
-		return
-	}
-	w.forbid_while_iterating('add')
-	current := w.tables[w.pool.slot(e).table].ids.clone()
-	mut ids := current.clone()
-	mut moved := false
-	for piece in pending {
-		if w.stores[piece.id].kind == .sparse {
-			w.put_sparse(e, piece)
-		} else if piece.id !in ids {
-			ids = storage.ids_with(ids, piece.id)
-			moved = true
+	if pending.len > 0 {
+		w.forbid_while_iterating('add')
+		current := w.tables[w.pool.slot(e).table].ids.clone()
+		mut ids := current.clone()
+		mut moved := false
+		for piece in pending {
+			if w.stores[piece.id].kind == .sparse {
+				w.put_sparse(e, piece)
+			} else if piece.id !in ids {
+				ids = storage.ids_with(ids, piece.id)
+				moved = true
+			}
+		}
+		if moved {
+			w.move(e, w.find_or_create_table(ids))
+			mut table := w.tables[w.pool.slot(e).table]
+			for id in ids {
+				if id !in current {
+					table.columns[table.column_index(id)].push(w.last_value(pending, id))
+				}
+			}
 		}
 	}
-	if !moved {
-		return
+	for id in overwritten {
+		w.fire(e, id, .insert)
 	}
-	w.move(e, w.find_or_create_table(ids))
-	mut table := w.tables[w.pool.slot(e).table]
-	for id in ids {
-		if id !in current {
-			table.columns[table.column_index(id)].push(w.last_value(pending, id))
-		}
-	}
+	w.fire_added(e, pending)
 }
 
 fn (mut w World) put_sparse(e Entity, piece Piece) {
@@ -324,32 +345,29 @@ fn (w &World) last_value(pieces []Piece, id int) voidptr {
 	return value
 }
 
-fn (mut w World) attach(e Entity, id int, value voidptr) {
-	cell := w.locate(id, e)
-	if cell != unsafe { nil } {
-		w.stores[id].set.column.overwrite(cell, value)
-		return
-	}
-	w.forbid_while_iterating('add')
-	if w.stores[id].kind == .sparse {
-		w.stores[id].set.insert(e, value)
-		return
-	}
-	target := w.table_with(w.pool.slot(e).table, id)
-	w.move(e, target)
-	mut table := w.tables[target]
-	table.columns[table.column_index(id)].push(value)
-}
-
 fn (mut w World) take_off(e Entity, id int) bool {
 	if w.locate(id, e) == unsafe { nil } {
 		return false
 	}
 	w.forbid_while_iterating('remove')
-	if w.stores[id].kind == .sparse {
-		return w.stores[id].set.remove(e)
+	if id in w.removing {
+		return true
 	}
-	w.move(e, w.table_without(w.pool.slot(e).table, id))
+	w.removing << id
+	for dep in w.dependent_ids(id) {
+		if w.locate(dep, e) != unsafe { nil } {
+			w.take_off(e, dep)
+		}
+	}
+	if w.locate(id, e) != unsafe { nil } {
+		w.fire(e, id, .remove)
+		if w.stores[id].kind == .sparse {
+			w.stores[id].set.remove(e)
+		} else {
+			w.move(e, w.table_without(w.pool.slot(e).table, id))
+		}
+	}
+	w.removing.delete(w.removing.index(id))
 	return true
 }
 
@@ -424,5 +442,8 @@ fn (mut w World) find_or_create_table(ids []int) int {
 fn (w &World) forbid_while_iterating(operation string) {
 	if w.iterating > 0 {
 		panic('vessel: ${operation} is not allowed inside a query callback, record it with world.commands() instead')
+	}
+	if w.hooking > 0 {
+		panic('vessel: ${operation} is not allowed inside a component hook, record it with world.commands() instead')
 	}
 }

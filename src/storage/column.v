@@ -30,6 +30,24 @@ pub fn new_column[T]() Column {
 	}
 }
 
+// new_raw_column creates an empty column for values of the given byte size.
+pub fn new_raw_column(size int) Column {
+	is_tag := size == 0
+	mut cells := []u8{len: if is_tag { 1 } else { 0 }}
+	unsafe {
+		cells.element_size = if is_tag { 1 } else { size }
+	}
+	return Column{
+		is_tag: is_tag
+		cells:  unsafe { *(&[]voidptr(&cells)) }
+	}
+}
+
+// holds_tag reports whether the column stores a zero-sized tag.
+pub fn (c &Column) holds_tag() bool {
+	return c.is_tag
+}
+
 fn has_no_fields[T]() bool {
 	mut count := 0
 	$for field in T.fields {
