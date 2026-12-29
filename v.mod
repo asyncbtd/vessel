@@ -5,5 +5,6 @@ Module {
 	license: 'Apache-2.0'
 	author: 'Timofey Brukhanchik'
 	tags: ['gamedev']
+	base_url: 'src'
 	dependencies: []
 }
