@@ -21,11 +21,13 @@ enum Action {
 	despawn
 	add
 	remove
+	set_parent
 }
 
 struct Command {
 	action    Action
 	entity    Entity
+	target    Entity
 	component int
 	value_row int
 }
@@ -107,6 +109,15 @@ pub fn (mut b CommandBuffer) remove[T](e Entity) {
 	}
 }
 
+// set_parent records making parent the exclusive ChildOf target of child.
+pub fn (mut b CommandBuffer) set_parent(child Entity, parent Entity) {
+	b.commands << Command{
+		action: .set_parent
+		entity: child
+		target: parent
+	}
+}
+
 // flush applies the commands in the recorded order, skips those for dead entities and empties the buffer.
 pub fn (mut b CommandBuffer) flush() {
 	b.world.forbid_while_iterating('flush')
@@ -139,6 +150,11 @@ fn (mut b CommandBuffer) apply(command Command) {
 		}
 		.remove {
 			b.world.take_off(e, command.component)
+		}
+		.set_parent {
+			if b.world.is_alive(command.target) {
+				b.world.set_parent(e, command.target) or {}
+			}
 		}
 		else {
 			b.world.despawn(e)

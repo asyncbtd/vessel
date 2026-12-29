@@ -159,6 +159,9 @@ pub fn (mut w World) add_pair[T](e Entity, target Entity, value T) ! {
 	if !w.is_alive(target) {
 		return error('cannot add pair ${typeof[T]().name}: target ${target.id()} is not alive')
 	}
+	if type_key[T]() == type_key[ChildOf]() {
+		w.ensure_parent(e, target)!
+	}
 	w.attach_many(e, [Piece{
 		id:    w.pair_id[T](target)
 		value: voidptr(&value)

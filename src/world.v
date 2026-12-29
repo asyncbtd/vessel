@@ -54,6 +54,7 @@ mut:
 	removed_now            map[int][]Entity
 	column_added_ticks     map[int]u32
 	column_changed_ticks   map[int]u32
+	pair_sources           map[int][]Entity
 }
 
 // new_world creates an empty world.
@@ -62,6 +63,8 @@ pub fn new_world() &World {
 	w.find_or_create_table([]int{})
 	w.component_id[Disabled]()
 	w.component_id[Resource]()
+	w.component_id[Children]()
+	w.component_id[Prefab]()
 	return w
 }
 
@@ -111,6 +114,9 @@ pub fn (mut w World) despawn(e Entity) bool {
 		return false
 	}
 	w.forbid_while_iterating('despawn')
+	w.despawn_children(e)
+	w.drop_incoming(e)
+	w.unlink_pairs_of(e)
 	ids := w.components_of(e)
 	for id in ids {
 		w.fire(e, id, .despawn)
@@ -361,6 +367,7 @@ fn (mut w World) attach_many(e Entity, pieces []Piece) {
 fn (mut w World) put_sparse(e Entity, piece Piece) {
 	if w.stores[piece.id].set.find(e) == storage.absent {
 		w.stores[piece.id].set.insert(e, piece.value)
+		w.link_pair(e, piece.id)
 		return
 	}
 	w.stores[piece.id].set.column.overwrite(w.locate(piece.id, e), piece.value)
@@ -397,6 +404,7 @@ fn (mut w World) take_off(e Entity, id int) bool {
 		} else {
 			w.move(e, w.table_without(w.pool.slot(e).table, id))
 		}
+		w.unlink_pair(e, id)
 		w.drop_tick(e, id)
 		w.note_removed(e, id)
 	}

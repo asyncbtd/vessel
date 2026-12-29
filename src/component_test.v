@@ -37,7 +37,7 @@ struct Drawn {
 }
 
 @[Immutable]
-struct ChildOf {
+struct Anchor {
 	parent Entity
 }
 
@@ -177,13 +177,13 @@ fn test_immutable_components_can_be_replaced_and_read() {
 	mut w := new_world()
 	parent := w.spawn()
 	child := w.spawn()
-	w.add(child, ChildOf{ parent: parent })!
-	assert w.get[ChildOf](child)?.parent == parent
+	w.add(child, Anchor{ parent: parent })!
+	assert w.get[Anchor](child)?.parent == parent
 	other := w.spawn()
-	w.add(child, ChildOf{ parent: other })!
-	assert w.get[ChildOf](child)?.parent == other
-	assert w.query().with[ChildOf]().count() == 1
-	assert w.remove[ChildOf](child)
+	w.add(child, Anchor{ parent: other })!
+	assert w.get[Anchor](child)?.parent == other
+	assert w.query().with[Anchor]().count() == 1
+	assert w.remove[Anchor](child)
 }
 
 fn test_runtime_components_store_untyped_values() {
