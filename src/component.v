@@ -37,6 +37,9 @@ pub struct Immutable {}
 // Disabled hides the entity from queries that do not explicitly request it.
 pub struct Disabled {}
 
+// Resource marks the entity that stores a world resource.
+pub struct Resource {}
+
 // ComponentHook reacts to a component value on one entity.
 pub type ComponentHook[T] = fn (mut World, Entity, &T)
 
@@ -370,6 +373,8 @@ fn (mut w World) pair_id[T](target Entity) int {
 	created := w.stores.len
 	w.stores << storage.new_store[T](.sparse)
 	w.pair_ids[pair_key[T](target)] = created
+	w.pair_targets[created] = target
+	w.pair_kinds[created] = type_key[T]()
 	w.grow_meta()
 	return created
 }

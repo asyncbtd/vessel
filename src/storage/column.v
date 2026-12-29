@@ -48,6 +48,11 @@ pub fn (c &Column) holds_tag() bool {
 	return c.is_tag
 }
 
+// view returns the stored cells as an array of T that shares the column memory.
+pub fn (c &Column) view[T]() []T {
+	return unsafe { *(&[]T(&c.cells)) }
+}
+
 fn has_no_fields[T]() bool {
 	mut count := 0
 	$for field in T.fields {

@@ -24,24 +24,31 @@ pub type Entity = entity.Entity
 @[heap]
 pub struct World {
 mut:
-	pool          entity.Pool
-	component_ids map[int]int
-	stores        []storage.Store
-	tables        []&storage.Table
-	table_ids     map[string]int
-	resources     map[int]&storage.Column
-	plans         map[string]&query.Plan
-	names         map[string]Entity
-	paths         map[u64]string
-	iterating     int
-	hooking       int
-	removing      []int
-	required      [][]int
-	dependents    [][]int
-	defaults      map[int]&storage.Column
-	hooks         []HookList
-	runtime_ids   map[string]int
-	pair_ids      map[string]int
+	pool                   entity.Pool
+	component_ids          map[int]int
+	stores                 []storage.Store
+	tables                 []&storage.Table
+	table_ids              map[string]int
+	plans                  map[string]&query.Plan
+	names                  map[string]Entity
+	paths                  map[u64]string
+	iterating              int
+	tick                   u32 = 1
+	added_ticks            map[u64]map[int]u32
+	changed_ticks          map[u64]map[int]u32
+	resource_entities      map[int]Entity
+	resource_added_ticks   map[int]u32
+	resource_changed_ticks map[int]u32
+	pair_targets           map[int]Entity
+	pair_kinds             map[int]int
+	hooking                int
+	removing               []int
+	required               [][]int
+	dependents             [][]int
+	defaults               map[int]&storage.Column
+	hooks                  []HookList
+	runtime_ids            map[string]int
+	pair_ids               map[string]int
 }
 
 // new_world creates an empty world.
@@ -49,12 +56,18 @@ pub fn new_world() &World {
 	mut w := &World{}
 	w.find_or_create_table([]int{})
 	w.component_id[Disabled]()
+	w.component_id[Resource]()
 	return w
 }
 
-// len returns the number of alive entities.
+// len returns the number of alive entities, excluding resource entities.
 pub fn (w &World) len() int {
-	return w.pool.alive
+	return w.pool.alive - w.resource_entities.len
+}
+
+// advance starts the next change tick.
+pub fn (mut w World) advance() {
+	w.tick++
 }
 
 // is_alive reports whether the entity exists and was not despawned.
@@ -104,6 +117,8 @@ pub fn (mut w World) despawn(e Entity) bool {
 	slot := w.pool.slot(e)
 	w.detach(slot.table, slot.row)
 	w.drop_name(e)
+	w.drop_ticks(e)
+	w.drop_resource_entity(e)
 	w.pool.release(e)
 	return true
 }
@@ -126,7 +141,11 @@ pub fn (mut w World) clear() {
 	w.forbid_while_iterating('clear')
 	mut alive := []Entity{}
 	for table in w.tables {
-		alive << table.entities
+		for e in table.entities {
+			if !w.has[Resource](e) {
+				alive << e
+			}
+		}
 	}
 	for e in alive {
 		w.despawn(e)
@@ -205,6 +224,7 @@ pub fn (mut w World) get_mut[T](e Entity) ?&T {
 	if cell == unsafe { nil } {
 		return none
 	}
+	w.mark_changed(e, w.find_component[T]())
 	return unsafe { &T(cell) }
 }
 
@@ -274,6 +294,7 @@ fn (mut w World) place_pieces(pieces []Piece) Entity {
 		}
 	}
 	w.fire_added(e, filled)
+	w.mark_added_pieces(e, filled)
 	return e
 }
 
@@ -322,9 +343,11 @@ fn (mut w World) attach_many(e Entity, pieces []Piece) {
 		}
 	}
 	for id in overwritten {
+		w.mark_changed(e, id)
 		w.fire(e, id, .insert)
 	}
 	w.fire_added(e, pending)
+	w.mark_added_pieces(e, pending)
 }
 
 fn (mut w World) put_sparse(e Entity, piece Piece) {
@@ -366,6 +389,7 @@ fn (mut w World) take_off(e Entity, id int) bool {
 		} else {
 			w.move(e, w.table_without(w.pool.slot(e).table, id))
 		}
+		w.drop_tick(e, id)
 	}
 	w.removing.delete(w.removing.index(id))
 	return true
@@ -446,4 +470,97 @@ fn (w &World) forbid_while_iterating(operation string) {
 	if w.hooking > 0 {
 		panic('vessel: ${operation} is not allowed inside a component hook, record it with world.commands() instead')
 	}
+}
+
+fn (mut w World) mark_added_pieces(e Entity, pieces []Piece) {
+	for piece in pieces {
+		w.mark_added(e, piece.id)
+	}
+}
+
+fn (mut w World) mark_added(e Entity, id int) {
+	w.set_tick(mut w.added_ticks, e, id)
+	w.mark_changed(e, id)
+}
+
+fn (mut w World) mark_changed(e Entity, id int) {
+	if id == storage.absent {
+		return
+	}
+	w.set_tick(mut w.changed_ticks, e, id)
+}
+
+fn (mut w World) set_tick(mut ticks map[u64]map[int]u32, e Entity, id int) {
+	key := e.id()
+	mut row := (ticks[key] or { map[int]u32{} }).clone()
+	row[id] = w.tick
+	ticks[key] = row.clone()
+}
+
+fn (w &World) tick_of(ticks map[u64]map[int]u32, e Entity, id int) u32 {
+	row := (ticks[e.id()] or { return 0 }).clone()
+	return row[id] or { 0 }
+}
+
+fn (w &World) was_added(e Entity, id int) bool {
+	return w.tick_of(w.added_ticks, e, id) == w.tick
+}
+
+fn (w &World) was_changed(e Entity, id int) bool {
+	return w.tick_of(w.changed_ticks, e, id) == w.tick
+}
+
+fn (mut w World) drop_tick(e Entity, id int) {
+	key := e.id()
+	if mut added := w.added_ticks[key] {
+		added.delete(id)
+		w.added_ticks[key] = added
+	}
+	if mut changed := w.changed_ticks[key] {
+		changed.delete(id)
+		w.changed_ticks[key] = changed
+	}
+}
+
+fn (mut w World) drop_ticks(e Entity) {
+	w.added_ticks.delete(e.id())
+	w.changed_ticks.delete(e.id())
+}
+
+fn (w &World) pair_target[R](e Entity) ?Entity {
+	kind := type_key[R]()
+	for id, stored in w.pair_kinds {
+		if stored == kind && w.locate(id, e) != unsafe { nil } {
+			return w.pair_targets[id] or { continue }
+		}
+	}
+	return none
+}
+
+fn (w &World) has_up(e Entity, pair_kind int, component int) bool {
+	mut current := e
+	mut seen := map[u64]bool{}
+	for {
+		if current.id() in seen {
+			return false
+		}
+		seen[current.id()] = true
+		if w.locate(component, current) != unsafe { nil } {
+			return true
+		}
+		mut next := Entity{}
+		mut found := false
+		for id, stored in w.pair_kinds {
+			if stored == pair_kind && w.locate(id, current) != unsafe { nil } {
+				next = w.pair_targets[id] or { continue }
+				found = true
+				break
+			}
+		}
+		if !found || !w.is_alive(next) {
+			return false
+		}
+		current = next
+	}
+	return false
 }
