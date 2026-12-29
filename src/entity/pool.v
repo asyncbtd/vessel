@@ -33,18 +33,29 @@ pub mut:
 
 // acquire returns a new alive entity, reusing a released index when possible.
 pub fn (mut p Pool) acquire() Entity {
+	e := p.reserve()
+	p.activate(e)
+	return e
+}
+
+// reserve returns a new entity that is not alive until it is activated.
+pub fn (mut p Pool) reserve() Entity {
 	if p.free.len == 0 {
 		p.free << u32(p.slots.len)
 		p.slots << Slot{}
 	}
 	index := p.free.pop()
 	p.slots[index].generation++
-	p.slots[index].alive = true
-	p.alive++
 	return Entity{
 		index:      index
 		generation: p.slots[index].generation
 	}
+}
+
+// activate makes a reserved entity alive.
+pub fn (mut p Pool) activate(e Entity) {
+	p.slots[e.index].alive = true
+	p.alive++
 }
 
 // release marks the entity as dead and makes its index reusable.

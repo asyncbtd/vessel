@@ -55,9 +55,7 @@ pub fn (w &World) is_alive(e Entity) bool {
 pub fn (mut w World) spawn() Entity {
 	w.forbid_while_iterating('spawn')
 	e := w.pool.acquire()
-	mut root := w.tables[0]
-	w.pool.place(e, 0, root.entities.len)
-	root.entities << e
+	w.place_in_root(e)
 	return e
 }
 
@@ -83,35 +81,13 @@ pub fn (mut w World) add[T](e Entity, value T) ! {
 	if !w.is_alive(e) {
 		return error('cannot add ${typeof[T]().name}: entity ${e.id()} is not alive')
 	}
-	id := w.component_id[T]()
-	cell := w.locate(id, e)
-	if cell != unsafe { nil } {
-		unsafe { vmemcpy(cell, &value, int(sizeof(T))) }
-		return
-	}
-	w.forbid_while_iterating('add')
-	if w.stores[id].kind == .sparse {
-		w.stores[id].set.insert(e, &value)
-		return
-	}
-	target := w.table_with(w.pool.slot(e).table, id)
-	w.move(e, target)
-	mut table := w.tables[target]
-	table.columns[table.column_index(id)].push(&value)
+	w.attach(e, w.component_id[T](), &value)
 }
 
 // remove detaches the component and reports whether the entity had it.
 pub fn (mut w World) remove[T](e Entity) bool {
 	id := w.find_component[T]()
-	if id == storage.absent || !w.is_alive(e) || w.locate(id, e) == unsafe { nil } {
-		return false
-	}
-	w.forbid_while_iterating('remove')
-	if w.stores[id].kind == .sparse {
-		return w.stores[id].set.remove(e)
-	}
-	w.move(e, w.table_without(w.pool.slot(e).table, id))
-	return true
+	return id != storage.absent && w.is_alive(e) && w.take_off(e, id)
 }
 
 // has reports whether the entity has the component.
@@ -135,6 +111,41 @@ pub fn (mut w World) get_mut[T](e Entity) ?&T {
 		return none
 	}
 	return unsafe { &T(cell) }
+}
+
+fn (mut w World) place_in_root(e Entity) {
+	mut root := w.tables[0]
+	w.pool.place(e, 0, root.entities.len)
+	root.entities << e
+}
+
+fn (mut w World) attach(e Entity, id int, value voidptr) {
+	cell := w.locate(id, e)
+	if cell != unsafe { nil } {
+		w.stores[id].set.column.overwrite(cell, value)
+		return
+	}
+	w.forbid_while_iterating('add')
+	if w.stores[id].kind == .sparse {
+		w.stores[id].set.insert(e, value)
+		return
+	}
+	target := w.table_with(w.pool.slot(e).table, id)
+	w.move(e, target)
+	mut table := w.tables[target]
+	table.columns[table.column_index(id)].push(value)
+}
+
+fn (mut w World) take_off(e Entity, id int) bool {
+	if w.locate(id, e) == unsafe { nil } {
+		return false
+	}
+	w.forbid_while_iterating('remove')
+	if w.stores[id].kind == .sparse {
+		return w.stores[id].set.remove(e)
+	}
+	w.move(e, w.table_without(w.pool.slot(e).table, id))
+	return true
 }
 
 fn (w &World) cell_of[T](e Entity) voidptr {
@@ -207,6 +218,6 @@ fn (mut w World) find_or_create_table(ids []int) int {
 
 fn (w &World) forbid_while_iterating(operation string) {
 	if w.iterating > 0 {
-		panic('vessel: ${operation} is not allowed inside a query callback, loop over query.entities() instead')
+		panic('vessel: ${operation} is not allowed inside a query callback, record it with world.commands() instead')
 	}
 }

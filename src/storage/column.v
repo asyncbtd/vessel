@@ -46,6 +46,16 @@ pub fn (c &Column) at(row int) voidptr {
 	return unsafe { voidptr(&u8(c.cells.data) + offset) }
 }
 
+// len returns the number of stored cells.
+pub fn (c &Column) len() int {
+	return c.cells.len
+}
+
+// overwrite replaces the value in the cell returned by at.
+pub fn (c &Column) overwrite(cell voidptr, value voidptr) {
+	unsafe { vmemcpy(cell, value, c.cells.element_size) }
+}
+
 // push copies the value to the end of the column.
 pub fn (mut c Column) push(value voidptr) {
 	if c.is_tag {
