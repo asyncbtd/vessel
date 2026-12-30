@@ -52,9 +52,10 @@ mut:
 	message_queues         map[int]MessageQueue
 	observers              map[int][]RawObserver
 	removed_now            map[int][]Entity
+	removed_seen           map[int]map[u64]bool
 	column_added_ticks     map[int]u32
 	column_changed_ticks   map[int]u32
-	pair_sources           map[int][]Entity
+	pair_sources           map[int]map[u64]Entity
 	component_names        []string
 	docs                   map[u64]string
 }
@@ -79,6 +80,7 @@ pub fn (w &World) len() int {
 pub fn (mut w World) advance() {
 	w.rotate_messages()
 	w.removed_now.clear()
+	w.removed_seen.clear()
 	w.tick++
 }
 
@@ -519,14 +521,17 @@ fn (mut w World) mark_changed(e Entity, id int) {
 
 fn (mut w World) set_tick(mut ticks map[u64]map[int]u32, e Entity, id int) {
 	key := e.id()
-	mut row := (ticks[key] or { map[int]u32{} }).clone()
-	row[id] = w.tick
-	ticks[key] = row.clone()
+	if key !in ticks {
+		ticks[key] = map[int]u32{}
+	}
+	ticks[key][id] = w.tick
 }
 
 fn (w &World) tick_of(ticks map[u64]map[int]u32, e Entity, id int) u32 {
-	row := (ticks[e.id()] or { return 0 }).clone()
-	return row[id] or { 0 }
+	if e.id() !in ticks {
+		return 0
+	}
+	return ticks[e.id()][id] or { 0 }
 }
 
 fn (w &World) was_added(e Entity, id int) bool {
@@ -539,13 +544,11 @@ fn (w &World) was_changed(e Entity, id int) bool {
 
 fn (mut w World) drop_tick(e Entity, id int) {
 	key := e.id()
-	if mut added := w.added_ticks[key] {
-		added.delete(id)
-		w.added_ticks[key] = added
+	if key in w.added_ticks {
+		w.added_ticks[key].delete(id)
 	}
-	if mut changed := w.changed_ticks[key] {
-		changed.delete(id)
-		w.changed_ticks[key] = changed
+	if key in w.changed_ticks {
+		w.changed_ticks[key].delete(id)
 	}
 }
 

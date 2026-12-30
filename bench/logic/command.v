@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_command_benches(mut ctx Ctx, filter string) []Result {
+// run_command_benches measures deferred spawn, despawn, add and parent changes.
+pub fn run_command_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'commands_flush') {
 		results << bench_commands_flush(mut ctx)

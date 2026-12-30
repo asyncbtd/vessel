@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_query_benches(mut ctx Ctx, filter string) []Result {
+// run_query_benches measures query iteration, filters and change detection.
+pub fn run_query_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'query_each') {
 		results << bench_query_each(mut ctx)
@@ -293,24 +294,19 @@ fn bench_query_changed(mut ctx Ctx) Result {
 }
 
 fn bench_query_added(mut ctx Ctx) Result {
-	ops := ctx.entities * ctx.query_iters
+	ops := ctx.entities
 	mut samples := []i64{}
 	for round in 0 .. ctx.warmup + ctx.samples {
 		mut world := vessel.new_world()
 		entities := spawn_positions(mut world, ctx.entities)
 		mut watch := time.new_stopwatch()
-		for _ in 0 .. ctx.query_iters {
-			world.advance()
-			for entity in entities {
-				world.add(entity, Velocity{ dx: 1, dy: 0 }) or { panic(err) }
-			}
-			world.query().with_added[Velocity]().each[Velocity](fn [mut ctx] (e vessel.Entity, mut v Velocity) {
-				ctx.sink += i64(e.index) + i64(v.dx)
-			})
-			for entity in entities {
-				world.remove[Velocity](entity)
-			}
+		world.advance()
+		for entity in entities {
+			world.add(entity, Velocity{ dx: 1, dy: 0 }) or { panic(err) }
 		}
+		world.query().with_added[Velocity]().each[Velocity](fn [mut ctx] (e vessel.Entity, mut v Velocity) {
+			ctx.sink += i64(e.index) + i64(v.dx)
+		})
 		collect(ctx, mut samples, round, watch.elapsed().nanoseconds())
 	}
 	return finish(ctx, 'query_added', ops, mut samples)

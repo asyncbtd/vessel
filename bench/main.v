@@ -14,16 +14,18 @@
 
 module main
 
+import logic
 import os
+import report
 
 struct Options {
 mut:
-	csv     bool
-	quick   bool
-	help    bool
-	filter  string
-	compare string
-	sizes   []int
+	quick    bool
+	help     bool
+	filter   string
+	compare  string
+	csv_path string
+	sizes    []int
 }
 
 fn main() {
@@ -33,32 +35,34 @@ fn main() {
 		return
 	}
 	sizes := selected_sizes(opt)
-	mut results := []Result{}
+	mut results := []logic.Result{}
 	mut sink := i64(0)
 	mut samples := 0
 	for size in sizes {
-		mut ctx := new_ctx(size, opt.quick)
+		mut ctx := logic.new_ctx(size, opt.quick)
 		samples = ctx.samples
-		results << run_world_benches(mut ctx, opt.filter)
-		results << run_component_benches(mut ctx, opt.filter)
-		results << run_query_benches(mut ctx, opt.filter)
-		results << run_command_benches(mut ctx, opt.filter)
-		results << run_resource_benches(mut ctx, opt.filter)
-		results << run_event_benches(mut ctx, opt.filter)
-		results << run_hierarchy_benches(mut ctx, opt.filter)
-		results << run_schedule_benches(mut ctx, opt.filter)
+		results << logic.run_world_benches(mut ctx, opt.filter)
+		results << logic.run_component_benches(mut ctx, opt.filter)
+		results << logic.run_query_benches(mut ctx, opt.filter)
+		results << logic.run_command_benches(mut ctx, opt.filter)
+		results << logic.run_resource_benches(mut ctx, opt.filter)
+		results << logic.run_event_benches(mut ctx, opt.filter)
+		results << logic.run_hierarchy_benches(mut ctx, opt.filter)
+		results << logic.run_schedule_benches(mut ctx, opt.filter)
 		sink += ctx.sink
 	}
 	if results.len == 0 {
 		eprintln('no bench matched filter `${opt.filter}`')
 		exit(1)
 	}
-	if opt.csv {
-		print_csv(results)
-	} else if opt.compare != '' {
-		print_compare(results, load_baseline(opt.compare))
+	if opt.compare != '' {
+		report.print_compare(results, report.load_baseline(opt.compare))
 	} else {
-		print_table(samples, results)
+		report.print_table(samples, results)
+	}
+	if opt.csv_path != '' {
+		report.write_csv(opt.csv_path, results)
+		eprintln('wrote ${opt.csv_path}')
 	}
 	eprintln('checksum ${sink}')
 }
@@ -70,7 +74,7 @@ fn selected_sizes(opt Options) []int {
 	if opt.quick {
 		return [10_000]
 	}
-	return default_sizes()
+	return logic.default_sizes()
 }
 
 fn parse_options(args []string) Options {
@@ -84,7 +88,12 @@ fn parse_options(args []string) Options {
 		}
 		match arg {
 			'--csv' {
-				opt.csv = true
+				if i + 1 < args.len && !args[i + 1].starts_with('-') {
+					i++
+					opt.csv_path = args[i]
+				} else {
+					opt.csv_path = 'baseline.csv'
+				}
 			}
 			'--quick' {
 				opt.quick = true
@@ -124,10 +133,6 @@ fn parse_options(args []string) Options {
 		}
 		i++
 	}
-	if opt.csv && opt.compare != '' {
-		eprintln('use either --csv or --compare')
-		exit(1)
-	}
 	return opt
 }
 
@@ -135,7 +140,7 @@ fn parse_sizes(text string) []int {
 	mut sizes := []int{}
 	for part in text.split(',') {
 		size := parse_size(part)
-		if size !in default_sizes() {
+		if size !in logic.default_sizes() {
 			eprintln('unknown size `${part}`, use 10k, 100k, 250k, 500k, 1m')
 			exit(1)
 		}
@@ -166,7 +171,7 @@ fn print_help() {
 	println('')
 	println('  v -prod run bench')
 	println('  v -prod run bench -- --sizes 500k,1m')
-	println('  v -prod run bench -- --csv > baseline.csv')
+	println('  v -prod run bench -- --csv baseline.csv')
 	println('  v -prod run bench -- --compare baseline.csv')
 	println('  v -prod run bench -- --quick')
 	println('  v -prod run bench -- --filter query --sizes 1m')

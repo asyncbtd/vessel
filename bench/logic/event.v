@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_event_benches(mut ctx Ctx, filter string) []Result {
+// run_event_benches measures messages, observers, removed lists and change ticks.
+pub fn run_event_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'event_send') {
 		results << bench_event_send(mut ctx)

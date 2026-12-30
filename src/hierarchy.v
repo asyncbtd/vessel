@@ -39,7 +39,7 @@ pub fn (w &World) sources[R](target Entity) []Entity {
 	if id == storage.absent {
 		return []Entity{}
 	}
-	return (w.pair_sources[id] or { []Entity{} }).clone()
+	return w.pair_source_list(id)
 }
 
 // set_parent makes parent the exclusive ChildOf target of child.
@@ -128,15 +128,32 @@ fn (mut w World) clear_other_parents(child Entity, parent Entity) {
 	}
 }
 
+fn (w &World) pair_source_list(id int) []Entity {
+	mut found := []Entity{}
+	if id !in w.pair_sources {
+		return found
+	}
+	for _, source in w.pair_sources[id] {
+		found << source
+	}
+	return found
+}
+
+fn (w &World) pair_source_count(id int) int {
+	if id !in w.pair_sources {
+		return 0
+	}
+	return w.pair_sources[id].len
+}
+
 fn (mut w World) link_pair(e Entity, id int) {
 	if id !in w.pair_kinds {
 		return
 	}
-	mut list := w.pair_sources[id] or { []Entity{} }
-	if e !in list {
-		list << e
+	if id !in w.pair_sources {
+		w.pair_sources[id] = map[u64]Entity{}
 	}
-	w.pair_sources[id] = list
+	w.pair_sources[id][e.id()] = e
 	w.sync_children_of_pair(id)
 }
 
@@ -144,9 +161,9 @@ fn (mut w World) unlink_pair(e Entity, id int) {
 	if id !in w.pair_kinds {
 		return
 	}
-	mut list := w.pair_sources[id] or { []Entity{} }
-	list = list.filter(it.id() != e.id())
-	w.pair_sources[id] = list
+	if id in w.pair_sources {
+		w.pair_sources[id].delete(e.id())
+	}
 	w.sync_children_of_pair(id)
 }
 
@@ -167,7 +184,7 @@ fn (mut w World) drop_incoming(e Entity) {
 		if target.id() != e.id() {
 			continue
 		}
-		for source in w.pair_sources[id] or { []Entity{} } {
+		for source in w.pair_source_list(id) {
 			incoming << IncomingPair{
 				source: source
 				pair:   id
@@ -200,7 +217,8 @@ fn (mut w World) sync_children(parent Entity) {
 	if !w.is_alive(parent) {
 		return
 	}
-	has_kids := w.children(parent).len > 0
+	id := w.find_pair[ChildOf](parent)
+	has_kids := id != storage.absent && w.pair_source_count(id) > 0
 	marked := w.has[Children](parent)
 	if has_kids && !marked {
 		w.add(parent, Children{}) or {}

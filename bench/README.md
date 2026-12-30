@@ -33,21 +33,23 @@ Use `-prod`. Debug builds are too noisy for release comparison.
 | `--sizes 10k,100k,250k,500k,1m`   | Run only the listed world sizes. Default is all five.           |
 | `--filter NAME`                   | Keep scenarios whose name contains `NAME`.                      |
 | `--quick`                         | Fewer samples. Without `--sizes`, runs only `10k`.              |
-| `--csv`                           | Write `name,entities,ops,median_ns` to stdout.                  |
+| `--csv [FILE]`                    | Write a CSV report. Default path is `baseline.csv`.             |
 | `--compare FILE`                  | Re-run and print the delta against a CSV baseline.              |
 | `-h`, `--help`                    | Show the same usage summary.                                    |
 
 Compare two revisions:
 
 ```bash
-v -prod run bench -- --csv > baseline.csv
+v -prod run bench -- --csv baseline.csv
 # change the library, or check out another tag
 v -prod run bench -- --compare baseline.csv
 ```
 
+The CSV keeps one row per scenario and world size. Columns are `name`, `entities`, `operations`, `median_ms`, `median_ns`, `operations_per_second` and `milliseconds_per_operation`. Time is in milliseconds, except `median_ns` which stays in nanoseconds for exact compare. Throughput is operations per second. `--compare` reads `median_ns`.
+
 A positive delta means the current run is slower. Compare the same `--sizes` and the same V `-prod` build.
 
-On large worlds the query loops run fewer iterations so one sample still does a bounded amount of work. Spawn, add, despawn and similar structural benches still touch every entity.
+On large worlds the query loops run fewer iterations so one sample still does a bounded amount of work. Spawn, add, despawn and similar structural benches still touch every entity. `instantiate` creates at most `10000` copies of the prefab.
 
 ## Filters
 

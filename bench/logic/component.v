@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_component_benches(mut ctx Ctx, filter string) []Result {
+// run_component_benches measures add, remove, get and component hooks.
+pub fn run_component_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'add_table') {
 		results << bench_add_table(mut ctx)

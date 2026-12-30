@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_world_benches(mut ctx Ctx, filter string) []Result {
+// run_world_benches measures spawn, despawn, clear, liveness and name lookup.
+pub fn run_world_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'spawn_empty') {
 		results << bench_spawn_empty(mut ctx)

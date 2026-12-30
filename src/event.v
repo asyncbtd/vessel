@@ -137,9 +137,15 @@ fn (mut w World) rotate_messages() {
 }
 
 fn (mut w World) note_removed(e Entity, id int) {
-	mut list := w.removed_now[id] or { []Entity{} }
-	if e !in list {
-		list << e
+	if id !in w.removed_seen {
+		w.removed_seen[id] = map[u64]bool{}
 	}
-	w.removed_now[id] = list
+	if e.id() in w.removed_seen[id] {
+		return
+	}
+	w.removed_seen[id][e.id()] = true
+	if id !in w.removed_now {
+		w.removed_now[id] = []Entity{}
+	}
+	w.removed_now[id] << e
 }

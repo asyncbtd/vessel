@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_resource_benches(mut ctx Ctx, filter string) []Result {
+// run_resource_benches measures resource reads, writes and inserts.
+pub fn run_resource_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'resource_get') {
 		results << bench_resource_get(mut ctx)

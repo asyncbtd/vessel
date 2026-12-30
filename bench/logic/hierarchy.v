@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-module main
+module logic
 
 import time
 import vessel
 
-fn run_hierarchy_benches(mut ctx Ctx, filter string) []Result {
+// run_hierarchy_benches measures parenting, pairs, prefabs and tree despawn.
+pub fn run_hierarchy_benches(mut ctx Ctx, filter string) []Result {
 	mut results := []Result{}
 	if wanted(filter, 'set_parent') {
 		results << bench_set_parent(mut ctx)
@@ -190,6 +191,7 @@ fn bench_query_up(mut ctx Ctx) Result {
 }
 
 fn bench_instantiate(mut ctx Ctx) Result {
+	count := instantiate_count(ctx.entities)
 	mut samples := []i64{}
 	for round in 0 .. ctx.warmup + ctx.samples {
 		mut world := vessel.new_world()
@@ -207,13 +209,20 @@ fn bench_instantiate(mut ctx Ctx) Result {
 		child := world.spawn_with(Position{ x: 3 })
 		world.set_parent(child, prefab) or { panic(err) }
 		mut watch := time.new_stopwatch()
-		for _ in 0 .. ctx.entities {
+		for _ in 0 .. count {
 			instance := world.instantiate(prefab) or { panic(err) }
 			ctx.sink += i64(instance.index)
 		}
 		collect(ctx, mut samples, round, watch.elapsed().nanoseconds())
 	}
-	return finish(ctx, 'instantiate', ctx.entities, mut samples)
+	return finish(ctx, 'instantiate', count, mut samples)
+}
+
+fn instantiate_count(entities int) int {
+	if entities > 10_000 {
+		return 10_000
+	}
+	return entities
 }
 
 fn bench_despawn_tree(mut ctx Ctx) Result {
